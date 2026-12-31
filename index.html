@@ -270,6 +270,19 @@ const TEXT = {
     -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
   }
   .musicwrap.failed .music-hint{display:block}
+  .music-player{
+    position:fixed;left:50%;z-index:4;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 74px);
+    width:min(300px,74vw);aspect-ratio:16/9;
+    border-radius:14px;overflow:hidden;background:#000;
+    border:1px solid rgba(246,227,184,.38);
+    box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.35);
+    transform:translate(-50%, calc(100% + 160px));
+    transition:transform .55s cubic-bezier(.22,.9,.24,1);
+    pointer-events:none;
+  }
+  .musicwrap.open .music-player{transform:translate(-50%,0);pointer-events:auto}
+  .music-player iframe{width:100%!important;height:100%!important;display:block;border:0}
   .music-row{display:flex;align-items:center;gap:8px;pointer-events:none}
   .m-btn{
     pointer-events:auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;
@@ -311,6 +324,7 @@ const TEXT = {
   .musicwrap.playing .m-primary{opacity:.9}
   @media (max-height:700px){
     .m-btn{font-size:12px;padding:9px 13px}
+    .music-player{width:min(260px,70vw)}
   }
 
   body.open .cta{opacity:0;max-height:0;margin-top:0;padding-top:0;padding-bottom:0;pointer-events:none;animation:none}
@@ -423,6 +437,7 @@ const TEXT = {
 
 <div class="musicwrap" id="musicwrap">
   <div class="music-hint" id="musicHint"></div>
+  <div class="music-player" id="musicPlayer"><div id="ytplayer"></div></div>
   <div class="music-row">
     <button class="m-btn m-primary" id="musicPlay" type="button">
       <span class="p-ico">
@@ -431,13 +446,14 @@ const TEXT = {
       <span class="p-bars" aria-hidden="true"><i></i><i></i><i></i></span>
       <span id="musicPlayText">شغّل هنا</span>
     </button>
-    <a class="m-btn m-ghost" id="musicYT" href="https://youtu.be/63ubvrCz3H8?t=0" target="_blank" rel="noopener">
+    <a class="m-btn m-ghost" id="musicYT" href="https://youtu.be/63ubvrCz3H8" target="_blank" rel="noopener">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
       <span id="musicYTText">افتح على يوتيوب</span>
     </a>
   </div>
 </div>
 
+<script src="https://www.youtube.com/iframe_api" async></script>
 <script>
 (function () {
   "use strict";
@@ -580,148 +596,102 @@ const TEXT = {
     $("reveal").style.display = "none";
   }
 
-  /* ---------- 4) الأغنية ---------- */
+  /* ---------- 4) الأغنية (YouTube IFrame Player API) ---------- */
   var MUSIC = TEXT.music || {};
   var mwrap = $("musicwrap"), playBtn = $("musicPlay"), ytLink = $("musicYT");
   var playTxt = $("musicPlayText"), ytTxt = $("musicYTText"), hintEl = $("musicHint");
-  var ytUrl = "https://youtu.be/" + (MUSIC.videoId || "") + "?t=" + (MUSIC.start || 0);
+  var startAt = MUSIC.start || 0, endAt = MUSIC.end || 80;
+  var ytUrl = "https://youtu.be/" + (MUSIC.videoId || "") + (startAt > 0 ? "?t=" + startAt : "");
+
   ytLink.href = ytUrl;
   if (MUSIC.ctaLabel) playTxt.textContent = MUSIC.ctaLabel;
   if (MUSIC.ytLabel) ytTxt.textContent = MUSIC.ytLabel;
   if (MUSIC.hint) hintEl.textContent = MUSIC.hint;
   if (MUSIC.label) playBtn.setAttribute("aria-label", MUSIC.label);
-  ytLink.setAttribute("aria-label", (MUSIC.ytLabel || "افتح على يوتيوب"));
 
-  var ytFrame = null, stopTimer = null, probeTimer = null, watchdog = null, hsTimer = null;
-  var playing = false, attempts = 0, gestureBound = false, lastGesture = 0;
+  var player = null, apiReady = false, apiDead = false, playing = false, failed = false;
+  var endWatch = null, apiTimer = null;
 
   setTimeout(function () { mwrap.classList.add("ready"); }, 500);
 
   function setPlayingUI(on) {
+    playing = on;
     mwrap.classList.toggle("playing", on);
     playTxt.textContent = on ? (MUSIC.playingLabel || "شغّالة") : (MUSIC.ctaLabel || "شغّل هنا");
   }
 
-  function removeFrame() {
-    clearTimeout(stopTimer); clearTimeout(probeTimer); clearInterval(hsTimer);
-    if (ytFrame) { ytFrame.remove(); ytFrame = null; }
-  }
-
-  function onPlaying() {
-    if (playing) return;
-    playing = true;
-    clearTimeout(probeTimer); clearTimeout(watchdog);
-    unbindGesture();
-    mwrap.classList.remove("failed");
-    setPlayingUI(true);
-    var len = (MUSIC.end || 80) - (MUSIC.start || 0);
-    clearTimeout(stopTimer);
-    stopTimer = setTimeout(finishMusic, (len + 2) * 1000);
-  }
-
-  function finishMusic() {
-    removeFrame();
-    playing = false;
+  function showFailed() {
+    if (failed) return;
+    failed = true;
+    clearInterval(endWatch);
     setPlayingUI(false);
+    mwrap.classList.remove("open");
+    mwrap.classList.add("failed");
   }
 
-  function handshake() {
-    var tries = 0;
-    clearInterval(hsTimer);
-    hsTimer = setInterval(function () {
-      if (!ytFrame) { clearInterval(hsTimer); return; }
-      tries++;
-      try {
-        ytFrame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "m", channel: "widget" }), "*");
-        ytFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func: "getPlayerState", args: [], id: "m", channel: "widget" }), "*");
-      } catch (e) {}
-      if (tries > 9 || playing) clearInterval(hsTimer);
-    }, 600);
+  function startEndWatch() {
+    clearInterval(endWatch);
+    endWatch = setInterval(function () {
+      if (!player || typeof player.getCurrentTime !== "function") return;
+      if (player.getCurrentTime() >= endAt) {
+        try { player.stopVideo(); } catch (e) {}
+        clearInterval(endWatch);
+      }
+    }, 500);
   }
 
-  function makeFrame() {
-    removeFrame();
-    var s = MUSIC.start || 0, e = MUSIC.end || 80;
-    var f = document.createElement("iframe");
-    f.id = "ytplayer";
-    f.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture");
-    f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-    f.setAttribute("title", "مقطع الأغنية");
-    f.setAttribute("aria-hidden", "true");
-    f.tabIndex = -1;
-    var origin = (location.protocol === "http:" || location.protocol === "https:")
-      ? "&origin=" + encodeURIComponent(location.origin) : "";
-    f.src = "https://www.youtube.com/embed/" + MUSIC.videoId +
-      "?autoplay=1&start=" + s + "&end=" + e +
-      "&controls=0&modestbranding=1&rel=0&playsinline=1&iv_load_policy=3&fs=0&enablejsapi=1" + origin;
-    f.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;z-index:0";
-    f.addEventListener("load", function () { handshake(); });
-    document.body.appendChild(f);
-    ytFrame = f;
-    clearTimeout(probeTimer);
-    probeTimer = setTimeout(function () {
-      if (!playing) bindGesture();
-    }, 1900);
-  }
+  /* الـ API جاهز */
+  window.onYouTubeIframeAPIReady = function () {
+    apiReady = true;
+    clearTimeout(apiTimer);
+    player = new YT.Player("ytplayer", {
+      videoId: MUSIC.videoId,
+      playerVars: {
+        autoplay: 0, controls: 0, modestbranding: 1, rel: 0, playsinline: 1,
+        start: startAt, end: endAt, iv_load_policy: 3, fs: 0, disablekb: 1,
+        origin: (location.protocol === "http:" || location.protocol === "https:") ? location.origin : undefined
+      },
+      events: {
+        onReady: function () { playerReady = true; },
+        onStateChange: function (e) {
+          if (e.data === 1) {
+            mwrap.classList.remove("failed");
+            mwrap.classList.add("open");
+            setPlayingUI(true);
+            startEndWatch();
+          } else if (e.data === 0 || e.data === 2) {
+            clearInterval(endWatch);
+            setPlayingUI(false);
+          }
+        },
+        onError: function () { showFailed(); }
+      }
+    });
+    window.__ytPlayer = player;
+  };
 
-  /* حالة المشغل من يوتيوب */
-  window.addEventListener("message", function (e) {
-    if (String(e.origin).indexOf("youtube") < 0) return;
-    var d;
-    try { d = JSON.parse(e.data); } catch (x) { return; }
-    if (d.event === "onStateChange" || d.event === "onReady") {
-      if (d.info === 1) onPlaying();
-      else if (d.info === 0 && playing) finishMusic();
-    } else if (d.event === "infoDelivery" && d.info) {
-      if (d.info.playerState === 1) onPlaying();
-      if (typeof d.info.currentTime === "number" && d.info.currentTime > 0.4) onPlaying();
+  var playerReady = false;
+
+  /* لو الـ API كان وصل قبل ما نعرّف الهاندلر */
+  if (window.YT && window.YT.Player && !apiReady) { window.onYouTubeIframeAPIReady(); }
+
+  /* لو الـ API ما وصلش خالص (متصفح بيمنع يوتيوب) */
+  apiTimer = setTimeout(function () {
+    if (!apiReady) { apiDead = true; showFailed(); }
+  }, 8000);
+
+  playBtn.addEventListener("click", function () {
+    if (failed) { window.location.href = ytUrl; return; }
+    if (playing) { try { player.pauseVideo(); } catch (e) {} return; }
+    mwrap.classList.add("open");                 /* المشغل يبان */
+    if (playerReady && player && player.playVideo) {
+      try { player.playVideo(); } catch (e) {}   /* جوه اللمسة نفسها */
+    } else if (!apiDead) {
+      setTimeout(function () {
+        if (playerReady && player && !playing) { try { player.playVideo(); } catch (e) {} }
+      }, 600);
     }
   });
-
-  /* أي لمسة/سكرول في الصفحة تحاول تشغّل */
-  var gestureEvents = ["touchend", "click", "pointerup", "keydown", "wheel", "scroll"];
-  function onGesture(ev) {
-    if (playing) { unbindGesture(); return; }
-    if (ev && ev.target && ev.target.closest && ev.target.closest(".musicwrap")) return;
-    if (Date.now() - lastGesture < 2600) return;
-    if (attempts >= 3) { unbindGesture(); return; }
-    lastGesture = Date.now();
-    attempts++;
-    makeFrame();
-  }
-  function bindGesture() {
-    if (gestureBound || playing) return;
-    gestureBound = true;
-    gestureEvents.forEach(function (ev) {
-      document.addEventListener(ev, onGesture, { passive: true, capture: true });
-    });
-  }
-  function unbindGesture() {
-    if (!gestureBound) return;
-    gestureBound = false;
-    gestureEvents.forEach(function (ev) {
-      document.removeEventListener(ev, onGesture, { capture: true });
-    });
-  }
-
-  /* الزرار الأساسي: يشغّل هنا، ولو مفيش صوت في خلال ~٢ ثانية يفتح يوتيوب */
-  playBtn.addEventListener("click", function () {
-    if (playing) { finishMusic(); return; }
-    mwrap.classList.remove("failed");
-    attempts++;
-    lastGesture = Date.now();
-    makeFrame();
-    clearTimeout(watchdog);
-    watchdog = setTimeout(function () {
-      if (playing) return;
-      removeFrame();                       /* نقفل المشغل المخفي عشان مفيش صوتين */
-      mwrap.classList.add("failed");
-      try { window.open(ytUrl, "_blank", "noopener"); } catch (err) {}
-    }, 2300);
-  });
-
-  /* المحاولة الأولى: تشغيل تلقائي أول ما الصفحة تفتح */
-  if (MUSIC.videoId) makeFrame();
 })();
 </script>
 </body>
