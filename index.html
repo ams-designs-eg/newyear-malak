@@ -45,7 +45,8 @@ const TEXT = {
     videoId: "63ubvrCz3H8",
     start: 0,
     end: 80,
-    label: "شغّل مقطع من أغنية سنة في حبك"
+    label: "شغّل مقطع من أغنية سنة في حبك",
+    ctaLabel: "دوس تسمع الأغنية"
   }
 };
 </script>
@@ -255,24 +256,38 @@ const TEXT = {
 
   /* ---------- زرار الأغنية ---------- */
   .musicwrap{
-    position:fixed;left:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);z-index:5;
-    opacity:0;transform:translateY(10px);pointer-events:none;
-    transition:opacity 1.1s ease,transform 1.1s cubic-bezier(.22,.9,.24,1);
+    position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);
+    z-index:5;display:flex;justify-content:center;pointer-events:none;
   }
-  .musicwrap.show{opacity:1;transform:none;pointer-events:auto}
-  .musicwrap.dim{opacity:.45}
-  .musicbtn{
-    position:relative;width:44px;height:44px;padding:0;border-radius:50%;cursor:pointer;
-    display:grid;place-items:center;
-    border:1px solid rgba(246,227,184,.26);
-    background:rgba(16,21,42,.55);
-    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
-    color:var(--gold-2);
-    box-shadow:0 6px 20px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.04) inset;
-    transition:transform .3s ease,background .3s ease,border-color .3s ease;
+  .music-cta,.music-chip{
+    pointer-events:auto;font-family:inherit;cursor:pointer;
+    border:1px solid rgba(246,227,184,.34);color:var(--gold-2);
+    background:rgba(14,19,38,.74);
+    -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+    box-shadow:0 8px 26px rgba(0,0,0,.42),0 0 0 1px rgba(255,255,255,.05) inset;
+    transition:transform .3s ease,opacity .6s ease,background .3s ease;
   }
-  .musicbtn:active{transform:scale(.93)}
-  .musicbtn .ico-note{display:block;transition:opacity .35s ease,transform .35s ease}
+  .music-cta{
+    display:inline-flex;align-items:center;gap:9px;padding:11px 18px;border-radius:999px;
+    font-size:13.5px;font-weight:600;
+    opacity:0;transform:translateY(10px);
+    transition:opacity .8s ease,transform .8s cubic-bezier(.22,.9,.24,1),background .3s ease;
+    animation:ctaPulse 3.8s ease-in-out 1.2s infinite;
+  }
+  .musicwrap.ready .music-cta{opacity:1;transform:none}
+  @keyframes ctaPulse{
+    0%,100%{box-shadow:0 8px 26px rgba(0,0,0,.42),0 0 0 0 rgba(246,227,184,0)}
+    50%{box-shadow:0 8px 26px rgba(0,0,0,.42),0 0 0 7px rgba(246,227,184,.055)}
+  }
+  .music-chip{
+    display:none;width:44px;height:44px;padding:0;border-radius:50%;
+    align-items:center;justify-content:center;position:relative;
+  }
+  .musicwrap.playing .music-cta,.musicwrap.stopped .music-cta{display:none}
+  .musicwrap.playing .music-chip,.musicwrap.stopped .music-chip{display:flex}
+  .musicwrap.playing .music-chip{opacity:.55}
+  .music-cta:active,.music-chip:active{transform:scale(.96)}
+  .ico-note{display:block;transition:opacity .35s ease,transform .35s ease}
   .bars{position:absolute;display:flex;align-items:flex-end;gap:2.5px;height:14px;opacity:0;
         transition:opacity .35s ease}
   .bars i{width:2.5px;height:5px;border-radius:2px;background:var(--gold-2);
@@ -280,8 +295,11 @@ const TEXT = {
   .bars i:nth-child(2){animation-delay:.18s}
   .bars i:nth-child(3){animation-delay:.36s}
   @keyframes eq{0%,100%{height:4px}50%{height:14px}}
-  .musicbtn.playing .ico-note{opacity:0;transform:scale(.8)}
-  .musicbtn.playing .bars{opacity:1}
+  .music-chip.playing .ico-note{opacity:0;transform:scale(.8)}
+  .music-chip.playing .bars{opacity:1}
+  @media (max-height:700px){
+    .music-cta{font-size:12.5px;padding:9px 15px}
+  }
 
   body.open .cta{opacity:0;max-height:0;margin-top:0;padding-top:0;padding-bottom:0;pointer-events:none;animation:none}
   body.open .letter{max-height:3200px;opacity:1}
@@ -392,7 +410,13 @@ const TEXT = {
 <div class="hearts" id="hearts" aria-hidden="true"></div>
 
 <div class="musicwrap" id="musicwrap">
-  <button class="musicbtn" id="music" type="button" aria-pressed="false">
+  <button class="music-cta" id="musicCta" type="button" aria-pressed="false">
+    <svg class="ico-note" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M20 3.5v10.2a3.6 3.6 0 1 1-2-3.23V7.1l-7 1.6v8.6a3.6 3.6 0 1 1-2-3.23V6.6l11-2.5z"/>
+    </svg>
+    <span id="musicCtaText">دوس تسمع الأغنية</span>
+  </button>
+  <button class="music-chip" id="musicChip" type="button">
     <svg class="ico-note" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M20 3.5v10.2a3.6 3.6 0 1 1-2-3.23V7.1l-7 1.6v8.6a3.6 3.6 0 1 1-2-3.23V6.6l11-2.5z"/>
     </svg>
@@ -544,46 +568,142 @@ const TEXT = {
 
   /* ---------- 4) مقطع الأغنية ---------- */
   var MUSIC = TEXT.music || {};
-  var mwrap = $("musicwrap"), mbtn = $("music");
-  var ytFrame = null, mTimer = null;
+  var mwrap = $("musicwrap"), cta = $("musicCta"), chip = $("musicChip");
+  var ytFrame = null, stopTimer = null, probeTimer = null;
+  var playing = false, attempts = 0, gestureBound = false;
 
-  if (MUSIC.label) mbtn.setAttribute("aria-label", MUSIC.label);
-  setTimeout(function () { mwrap.classList.add("show"); }, 2600);
+  if (MUSIC.label) cta.setAttribute("aria-label", MUSIC.label);
+  if (MUSIC.ctaLabel) $("musicCtaText").textContent = MUSIC.ctaLabel;
 
-  function stopMusic() {
-    if (ytFrame) { ytFrame.remove(); ytFrame = null; }
-    clearTimeout(mTimer);
-    mwrap.classList.remove("dim");
-    mbtn.classList.remove("playing");
-    mbtn.setAttribute("aria-pressed", "false");
-    if (MUSIC.label) mbtn.setAttribute("aria-label", MUSIC.label);
+  function setState(s) {
+    mwrap.classList.remove("idle", "playing", "stopped");
+    mwrap.classList.add(s);
+  }
+  setState("idle");
+  setTimeout(function () { mwrap.classList.add("ready"); }, 500);
+
+  function cmd(func, args) {
+    if (!ytFrame) return;
+    try {
+      ytFrame.contentWindow.postMessage(
+        JSON.stringify({ event: "command", func: func, args: args || [], id: "m", channel: "widget" }), "*");
+    } catch (e) {}
   }
 
-  function startMusic() {
-    if (!MUSIC.videoId) return;
+  function removeFrame() {
+    clearTimeout(stopTimer); clearTimeout(probeTimer); clearInterval(hsTimer);
+    if (ytFrame) { ytFrame.remove(); ytFrame = null; }
+  }
+
+  function onPlaying() {
+    if (playing) return;
+    playing = true;
+    clearTimeout(probeTimer);
+    unbindGesture();
+    setState("playing");
+    chip.classList.add("playing");
+    var len = (MUSIC.end || 80) - (MUSIC.start || 0);
+    clearTimeout(stopTimer);
+    stopTimer = setTimeout(finishMusic, (len + 2) * 1000);
+  }
+
+  function finishMusic() {
+    removeFrame();
+    playing = false;
+    chip.classList.remove("playing");
+    setState("stopped");
+  }
+
+  var hsTimer = null;
+  function handshake() {
+    var tries = 0;
+    clearInterval(hsTimer);
+    hsTimer = setInterval(function () {
+      if (!ytFrame) { clearInterval(hsTimer); return; }
+      tries++;
+      try {
+        ytFrame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "m", channel: "widget" }), "*");
+        ytFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func: "getPlayerState", args: [], id: "m", channel: "widget" }), "*");
+      } catch (e) {}
+      if (tries > 9 || playing) clearInterval(hsTimer);
+    }, 700);
+  }
+
+  function makeFrame() {
+    removeFrame();
     var s = MUSIC.start || 0, e = MUSIC.end || 80;
     var f = document.createElement("iframe");
     f.id = "ytplayer";
     f.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture");
     f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
     f.setAttribute("title", "مقطع الأغنية");
+    var origin = (location.protocol === "http:" || location.protocol === "https:")
+      ? "&origin=" + encodeURIComponent(location.origin) : "";
     f.src = "https://www.youtube.com/embed/" + MUSIC.videoId +
       "?autoplay=1&start=" + s + "&end=" + e +
-      "&controls=0&modestbranding=1&rel=0&playsinline=1&iv_load_policy=3&fs=0&enablejsapi=1";
+      "&controls=0&modestbranding=1&rel=0&playsinline=1&iv_load_policy=3&fs=0&enablejsapi=1" + origin;
     f.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none;z-index:0";
+    f.addEventListener("load", function () { handshake(); });
     document.body.appendChild(f);
     ytFrame = f;
-    mbtn.classList.add("playing");
-    mwrap.classList.add("dim");
-    mbtn.setAttribute("aria-pressed", "true");
-    mbtn.setAttribute("aria-label", "اقفل المقطع");
-    clearTimeout(mTimer);
-    mTimer = setTimeout(stopMusic, (e - s + 2) * 1000);
+    clearTimeout(probeTimer);
+    probeTimer = setTimeout(function () {
+      if (!playing) { setState("idle"); bindGesture(); }
+    }, 1900);
   }
 
-  mbtn.addEventListener("click", function () {
-    if (ytFrame) { stopMusic(); } else { startMusic(); }
+  /* نستمع لحالة المشغل من يوتيوب */
+  window.addEventListener("message", function (e) {
+    if (String(e.origin).indexOf("youtube") < 0) return;
+    var d;
+    try { d = JSON.parse(e.data); } catch (x) { return; }
+    if (d.event === "onStateChange" || d.event === "onReady") {
+      if (d.info === 1) onPlaying();
+      else if (d.info === 0 && playing) finishMusic();
+    } else if (d.event === "infoDelivery" && d.info) {
+      if (d.info.playerState === 1) onPlaying();
+      if (typeof d.info.currentTime === "number" && d.info.currentTime > 0.4) onPlaying();
+    }
   });
+
+  /* أول لمسة/سكرول في الصفحة: نعيد إنشاء المشغل جوه اللمسة نفسها */
+  var gestureEvents = ["touchend", "click", "pointerup", "keydown", "wheel", "scroll"];
+  var lastGesture = 0;
+  function onGesture(ev) {
+    if (playing) { unbindGesture(); return; }
+    if (ev && ev.target && ev.target.closest && ev.target.closest(".musicwrap")) return;
+    if (Date.now() - lastGesture < 2600) return;
+    if (attempts >= 3) { unbindGesture(); return; }
+    lastGesture = Date.now();
+    attempts++;
+    makeFrame();
+  }
+  function bindGesture() {
+    if (gestureBound || playing) return;
+    gestureBound = true;
+    gestureEvents.forEach(function (ev) {
+      document.addEventListener(ev, onGesture, { passive: true, capture: true });
+    });
+  }
+  function unbindGesture() {
+    if (!gestureBound) return;
+    gestureBound = false;
+    gestureEvents.forEach(function (ev) {
+      document.removeEventListener(ev, onGesture, { capture: true });
+    });
+  }
+
+  cta.addEventListener("click", function () {
+    if (playing) return;
+    attempts++;
+    makeFrame();
+  });
+  chip.addEventListener("click", function () {
+    if (playing) { finishMusic(); } else { attempts++; makeFrame(); }
+  });
+
+  /* المحاولة الأولى: تشغيل تلقائي أول ما الصفحة تفتح */
+  if (MUSIC.videoId) makeFrame();
 })();
 </script>
 </body>
